@@ -131,14 +131,14 @@ meson test -C build
 
 This runs the unit tests declared in `meson.build`:
 
-- `json-util` — JSON helpers and GOG's HTML text (descriptions, changelogs)
-- `runner-cmdline` — Wine/Proton command lines and GE-Proton build handling
-- `library` — library scanning, lgogdownloader output parsing, uninstall
+- `json-util`: JSON helpers and GOG's HTML text (descriptions, changelogs)
+- `runner-cmdline`: Wine/Proton command lines and GE-Proton build handling
+- `library`: library scanning, lgogdownloader output parsing, uninstall
   protection, free space, the config folder
-- `play-script` — the `play.sh` written into each game's folder
-- `categories` — GOG's category tags and store details
-- `gamesdb` — GOG's games database details
-- `shortcut` — Applications menu entries
+- `play-script`: the `play.sh` written into each game's folder
+- `categories`: GOG's category tags and store details
+- `gamesdb`: GOG's games database details
+- `shortcut`: Applications menu entries
 
 Add `-v` for full output, or run a single suite with
 `meson test -C build json-util`.
@@ -244,7 +244,7 @@ RHash, tinyxml2, tidy, libcurl, zlib; see its README), plus `git`, `python3`
 `dpkg` or `rpm` (to find each bundled library's package and license),
 `patchelf` (downloaded if missing), and `wget` or `curl` for the tool
 downloads. On Arch, the `licenses` package provides the common license texts
-some packages refer to. FUSE is **not** required — the
+some packages refer to. FUSE is **not** required: the
 script runs the tools in extract-and-run mode.
 
 Set `ARCH` to target a different architecture (default `x86_64`). Delete
@@ -256,7 +256,7 @@ Set `ARCH` to target a different architecture (default `x86_64`). Delete
 
 **`meson setup` fails with "Dependency ... not found"**
 A `-dev` / `-devel` package is missing. Re-check the dependency list in
-section 2 — the error names the missing `pkg-config` module (e.g. `gtk4`,
+section 2: the error names the missing `pkg-config` module (e.g. `gtk4`,
 `libadwaita-1`, `json-c`).
 
 **`libadwaita-1` not found on older distros**
@@ -284,6 +284,6 @@ icon theme (usually pulled in by GTK 4) and the `hicolor-icon-theme` package,
 or installing GOG Manager with `meson install`, resolves it.
 
 **Runtime: Windows game won't install or launch**
-Make sure a runner is available — install Wine, or fetch GE-Proton from the
+Make sure a runner is available: install Wine, or fetch GE-Proton from the
 app's Preferences. Verify the runner path in Preferences points at a valid
 Wine binary or Proton directory.

@@ -613,8 +613,15 @@ gog_write_play_script (GogGame *game, GError **error)
       /* Split the manifest's arguments as gog_launch_game() does and quote
        * each, so /bin/sh does no $, ; or glob expansion it would not. */
       gchar **split = NULL;
+      GError *parse_error = NULL;
       if (task->arguments && *task->arguments
-          && g_shell_parse_argv (task->arguments, NULL, &split, NULL))
+          && !g_shell_parse_argv (task->arguments, NULL, &split, &parse_error))
+        {
+          /* Left out, as gog_launch_game() does. */
+          g_warning ("play.sh: the game's arguments can't be split: %s", parse_error->message);
+          g_clear_error (&parse_error);
+        }
+      if (split)
         {
           for (gchar **a = split; *a; a++)
             {

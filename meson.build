@@ -75,7 +75,7 @@ executable('gog-manager',
   install : true,
 )
 
-# Desktop entry and icon — required for AppImage packaging and for a normal
+# Desktop entry and icon: required for AppImage packaging and for a normal
 # system install to show up in application menus. See packaging/build-appimage.sh.
 install_data('packaging/org.gogmanager.app.desktop',
   install_dir : get_option('datadir') / 'applications')

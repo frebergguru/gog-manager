@@ -52,7 +52,8 @@ typedef struct
   guint64 local_size;
   gint64 local_mtime; /* unix time; 0 when not here */
   guint64 cloud_size;
-  gint64 cloud_mtime; /* 0 when not on GOG */
+  gint64 cloud_mtime; /* 0 when not on GOG, or GOG gave no time */
+  gboolean on_cloud;  /* GOG has it */
   gchar *cloud_hash;  /* MD5, hex; may be NULL */
 } GogCloudFile;
 

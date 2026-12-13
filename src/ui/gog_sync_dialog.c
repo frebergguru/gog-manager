@@ -332,7 +332,7 @@ refresh_game (GameRow *game)
       if (n > 0)
         {
           gchar *count = files_text (n, size);
-          gchar *subtitle = names->len ? g_strdup_printf ("%s — %s", names->str, count)
+          gchar *subtitle = names->len ? g_strdup_printf ("%s: %s", names->str, count)
                                        : g_strdup (count);
           adw_action_row_set_subtitle (game->part_rows[p], subtitle);
           g_string_append_printf (summary, "%s%s: %u", summary->len ? " · " : "",
@@ -352,7 +352,7 @@ refresh_game (GameRow *game)
   else
     {
       gchar *bytes = total_size ? g_format_size (total_size) : NULL;
-      subtitle = bytes ? g_strdup_printf ("%s — %s", summary->str, bytes) : g_strdup (summary->str);
+      subtitle = bytes ? g_strdup_printf ("%s, %s", summary->str, bytes) : g_strdup (summary->str);
       g_free (bytes);
     }
   subtitle = with_folder_note (game, subtitle);
@@ -787,7 +787,7 @@ on_job_file_progress (GogSyncJob *job, gint slot, const gchar *filename, gdouble
     {
       gtk_label_set_text (view->name, filename);
       gtk_progress_bar_set_fraction (view->bar, fraction);
-      gchar *text = detail ? g_strdup_printf ("%.0f%% — %s", fraction * 100, detail)
+      gchar *text = detail ? g_strdup_printf ("%.0f%%, %s", fraction * 100, detail)
                            : g_strdup_printf ("%.0f%%", fraction * 100);
       gtk_progress_bar_set_text (view->bar, text);
       gtk_accessible_update_property (GTK_ACCESSIBLE (view->bar), GTK_ACCESSIBLE_PROPERTY_LABEL,
@@ -887,7 +887,7 @@ ask_about_failures (SyncCtx *ctx, GPtrArray *failures)
     {
       GogSyncFailure *failure = g_ptr_array_index (failures, i);
       gchar *title = title_for (ctx, failure->gamename);
-      g_string_append_printf (body, "• %s — %s: %s\n", title, failure->filename, failure->reason);
+      g_string_append_printf (body, "• %s (%s): %s\n", title, failure->filename, failure->reason);
       g_free (title);
     }
   g_string_append (body, "\nTheir games keep the old version until they are downloaded. Try "

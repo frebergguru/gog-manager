@@ -5,7 +5,7 @@
 #
 # Build a self-contained, portable AppImage of GOG Manager.
 #
-# The result is a single executable file — gog-manager-x86_64.AppImage — that
+# The result is a single executable file (gog-manager-x86_64.AppImage) that
 # bundles GTK4, libadwaita, json-c and their dependencies, plus the GSettings
 # schemas, GdkPixbuf loaders and Adwaita theme that GTK loads at runtime. Drop
 # it into your GOG/Games folder, `chmod +x` it, and run.
@@ -15,7 +15,7 @@
 # WebKitGTK, which shows GOG's login page inside GOG Manager.
 #
 # It does NOT bundle the GPU driver (Vulkan/OpenGL is always taken from the host
-# system) or optional external helpers (wine, curl, tar) — those must exist on
+# system) or optional external helpers (wine, curl, tar): those must exist on
 # whatever machine runs it.
 #
 # Usage:
@@ -23,7 +23,7 @@
 #
 # Requirements on the BUILD machine:
 #   - meson, ninja, a C compiler, and the gtk4/libadwaita/json-c -dev packages
-#     (same as a normal build — see Compiling.md section 2)
+#     (same as a normal build, see Compiling.md section 2)
 #   - patchelf, and one of wget/curl (to fetch the packaging tools)
 #   - python3 (for the strip check, packaging/check-stripped.sh, and
 #     packaging/collect-licenses.py)

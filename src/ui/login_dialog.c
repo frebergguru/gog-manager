@@ -507,9 +507,17 @@ on_destroy (GtkWidget *window, gpointer user_data)
   if (ctx->web_view)
     g_signal_handlers_disconnect_by_data (ctx->web_view, ctx);
   g_cancellable_cancel (ctx->cancellable);
-  /* A login left half way must not linger, waiting for an address. */
-  if (ctx->proc)
+  /* A login left half way must not linger, waiting for an address. Once
+   * it has the address, lgogdownloader is saving the login: it is left to
+   * finish, its output still open so it doesn't die writing to it. */
+  if (ctx->proc && !ctx->submitted)
     g_subprocess_force_exit (ctx->proc);
+  else if (ctx->proc)
+    {
+      if (ctx->out)
+        g_filter_input_stream_set_close_base_stream (G_FILTER_INPUT_STREAM (ctx->out), FALSE);
+      g_subprocess_wait_async (ctx->proc, NULL, NULL, NULL);
+    }
   if (ctx->on_done)
     ctx->on_done (ctx->logged_in, ctx->user_data);
   ctx_free (ctx);

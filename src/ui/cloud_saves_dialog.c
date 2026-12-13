@@ -300,7 +300,8 @@ fill_list (CloudCtx *ctx)
       if (file->state == GOG_CLOUD_NEWER_ON_GOG || file->state == GOG_CLOUD_NEWER_HERE)
         {
           gchar *here = format_time (file->local_mtime);
-          gchar *gog = format_time (file->cloud_mtime);
+          gchar *gog = file->cloud_mtime > 0 ? format_time (file->cloud_mtime)
+                                             : g_strdup ("at a time GOG didn't give");
           subtitle = g_strdup_printf ("%s (here %s, on GOG %s)", state_text (file->state), here, gog);
           g_free (gog);
           g_free (here);

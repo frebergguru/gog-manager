@@ -22,9 +22,9 @@ gog_fetch_files (const char *const *urls, const char *const *dests, guint n, int
     return TRUE;
 
   /* One line per file on stdout: "<HTTP status> <file>"; 000 when nothing
-   * came back. Web addresses only, never file:// and the like. */
+   * came back. Encrypted web addresses only, never file:// and the like. */
   static const char *const base_argv[] = { "curl", "-sS", "--max-time", "30", "-A", "gog-manager",
-                                           "--proto", "=http,https", "--parallel",
+                                           "--proto", "=https", "--parallel",
                                            "--parallel-max", PARALLEL, "-w",
                                            "%{http_code} %{filename_effective}\\n" };
   GPtrArray *argv = g_ptr_array_new_with_free_func (g_free);
@@ -36,7 +36,10 @@ gog_fetch_files (const char *const *urls, const char *const *dests, guint n, int
       g_ptr_array_add (argv, g_strdup (dests[i]));
       /* --url: an address from GOG's answer is never read as an option. */
       g_ptr_array_add (argv, g_strdup ("--url"));
-      g_ptr_array_add (argv, g_strdup (urls[i]));
+      /* An http:// one from GOG's answers is asked for over https. */
+      g_ptr_array_add (argv, g_ascii_strncasecmp (urls[i], "http://", 7) == 0
+                                 ? g_strconcat ("https://", urls[i] + 7, NULL)
+                                 : g_strdup (urls[i]));
     }
   g_ptr_array_add (argv, NULL);
 

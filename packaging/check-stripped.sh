@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Hypnotize
 #
-# check-stripped.sh — refuse a release that carries symbols or debug info.
+# check-stripped.sh: refuse a release that carries symbols or debug info.
 #
 # Every ELF, .exe, .dll and .so that ships must be stripped, including bundled
 # third-party libraries. This reads the FINISHED files and fails if any one of
@@ -143,7 +143,7 @@ for arg in sys.argv[1:]:
             visit(p, f.read())
 
 if failed:
-    print('FAIL: %d of %d binaries not stripped — release refused.' % (failed, checked))
+    print('FAIL: %d of %d binaries not stripped, release refused.' % (failed, checked))
     sys.exit(1)
 if checked == 0:
     print('FAIL: no binaries found to check.')

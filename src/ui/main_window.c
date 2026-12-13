@@ -1950,7 +1950,7 @@ on_scan_done (GObject *source, GAsyncResult *res, gpointer user_data)
 
   if (n == 0)
     {
-      /* Nothing here — most likely the app was launched somewhere that isn't a
+      /* Nothing here: most likely the app was launched somewhere that isn't a
        * GOG games folder. Offer the folder picker rather than an empty list. */
       adw_status_page_set_title (self->empty_page, "No Games Found Here");
       adw_status_page_set_description (self->empty_page, EMPTY_PAGE_DESCRIPTION);
@@ -2138,7 +2138,7 @@ on_about_clicked (GtkButton *button, gpointer user_data)
                                    "version", GOG_MANAGER_VERSION, "developer-name", "Hypnotize",
                                    "comments",
                                    "Browse, sort, and install your local GOG offline installers "
-                                   "— Windows titles via Wine or Proton, Linux titles natively.",
+                                   "(Windows titles via Wine or Proton, Linux titles natively).",
                                    "copyright", "© 2026 Hypnotize",
                                    "license-type", GTK_LICENSE_GPL_3_0, NULL);
   AdwAboutWindow *aw = ADW_ABOUT_WINDOW (about);
@@ -2375,7 +2375,7 @@ build_sidebar (GogMainWindow *self)
   gtk_widget_set_halign (sort_heading, GTK_ALIGN_START);
   gtk_box_append (GTK_BOX (box), sort_heading);
   GtkStringList *sort_list = gtk_string_list_new (
-      (const char *[]) { "Title A–Z", "Title Z–A", "Installed first", "Size (largest)",
+      (const char *[]) { "Title A-Z", "Title Z-A", "Installed first", "Size (largest)",
                          "Language", "Category", "Newest first", "Oldest first",
                          "Critics' rating", "Series", "Developer", "Last played", NULL });
   self->sort_dropdown = GTK_DROP_DOWN (gtk_drop_down_new (G_LIST_MODEL (sort_list), NULL));

@@ -387,8 +387,17 @@ test_place_wine (void)
   make_dir (roaming);
   GogCloudGame game = { 1, "/games/g", pfx, "steamuser", NULL };
   gchar *templates[] = { "saves", "<?APPLICATION_DATA_ROAMING?>\\G",
-                         "odd", "<?HOME?>\\G", NULL };
-  g_test_expect_message (G_LOG_DOMAIN, G_LOG_LEVEL_WARNING, "*can't place odd*");
+                         "odd", "<?HOME?>\\G",
+                         /* Whole folders, whose contents would all be sent. */
+                         "game", "<?INSTALL?>",
+                         "docs", "<?DOCUMENTS?>",
+                         "roaming", "<?APPLICATION_DATA_ROAMING?>\\",
+                         "up", "<?APPLICATION_DATA_ROAMING?>\\..\\..",
+                         "drive", "C:\\..\\..",
+                         "users", "C:\\users",
+                         NULL };
+  for (guint i = 0; i < 7; i++)
+    g_test_expect_message (G_LOG_DOMAIN, G_LOG_LEVEL_WARNING, "*can't place*");
   GPtrArray *locations = gog_cloud_place_locations (templates, &game);
   g_test_assert_expected_messages ();
   /* A prefix has no place for one it can't resolve. */
@@ -411,6 +420,9 @@ test_merge (void)
   gchar *local = g_build_filename (folder, "local.sav", NULL);
   g_assert_true (g_file_set_contents (local, "here", -1, NULL));
   /* Half-fetched ones are not saves. */
+  gchar *untimed = g_build_filename (folder, "untimed.sav", NULL);
+  g_assert_true (g_file_set_contents (untimed, "old", -1, NULL));
+  g_free (untimed);
   gchar *part = g_build_filename (folder, "x.sav.gog-manager-part", NULL);
   g_assert_true (g_file_set_contents (part, "", -1, NULL));
 
@@ -429,9 +441,10 @@ test_merge (void)
       gog_cloud_parse_listing (
           "[{\"name\": \"saves/cloud.sav\", \"bytes\": 3, \"last_modified\": \"2026-10-01T12:00:00+00:00\"},"
           " {\"name\": \"docs/doc.sav\", \"bytes\": 3, \"last_modified\": \"2026-10-01T12:00:00+00:00\"},"
-          " {\"name\": \"gone/old.sav\", \"bytes\": 3, \"last_modified\": \"2026-10-01T12:00:00+00:00\"}]"),
+          " {\"name\": \"gone/old.sav\", \"bytes\": 3, \"last_modified\": \"2026-10-01T12:00:00+00:00\"},"
+          " {\"name\": \"saves/untimed.sav\", \"bytes\": 3}]"),
       locations);
-  g_assert_cmpuint (files->len, ==, 4);
+  g_assert_cmpuint (files->len, ==, 5);
   GogCloudFile *f = g_ptr_array_index (files, 0);
   g_assert_cmpstr (f->name, ==, "docs/doc.sav");
   g_assert_cmpint (f->state, ==, GOG_CLOUD_NO_FOLDER);
@@ -450,6 +463,12 @@ test_merge (void)
   g_assert_cmpint (f->state, ==, GOG_CLOUD_ONLY_HERE);
   g_assert_cmpstr (f->local_path, ==, local);
   g_assert_cmpuint (f->local_size, ==, 4);
+  /* GOG gave no time: fetching GOG's (this one kept in the backups) is
+   * the way back, sending this one would lose GOG's. */
+  f = g_ptr_array_index (files, 4);
+  g_assert_cmpstr (f->name, ==, "saves/untimed.sav");
+  g_assert_true (f->on_cloud);
+  g_assert_cmpint (f->state, ==, GOG_CLOUD_NEWER_ON_GOG);
   g_ptr_array_unref (files);
   g_ptr_array_unref (locations);
   g_free (part);

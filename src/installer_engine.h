@@ -21,12 +21,12 @@ G_DECLARE_FINAL_TYPE (GogInstallJob, gog_install_job, GOG, INSTALL_JOB, GObject)
  * for Linux-native ones; a copy is taken, ownership stays with the caller.
  *
  * Signals (all emitted on the main-loop thread):
- *   "progress" (gdouble fraction, gchar *message) — fraction is -1 for
+ *   "progress" (gdouble fraction, gchar *message): fraction is -1 for
  *      indeterminate stretches (e.g. unzip extraction gives no percentage).
- *   "log-line" (gchar *line) — raw subprocess output, for a live log view.
- *   "finished" (gboolean success, gchar *error_message) — error_message is
+ *   "log-line" (gchar *line): raw subprocess output, for a live log view.
+ *   "finished" (gboolean success, gchar *error_message): error_message is
  *      NULL on success.
- *   "fonts-missing" (gboolean paused) — Wine has no FreeType, so Windows
+ *   "fonts-missing" (gboolean paused): Wine has no FreeType, so Windows
  *      programs get no fonts (see runner_freetype_fixes()). When paused is
  *      TRUE the install waits for gog_install_job_resume() or
  *      gog_install_job_cancel(); when FALSE the installer is already
@@ -43,7 +43,7 @@ const char *gog_install_job_get_install_dir (GogInstallJob *self);
 
 /* Removes an installed game's files (and Wine/Proton prefix, if any). For a
  * DLC that shares its base game's directory only the record is cleared.
- * Synchronous — callers should run this off the main thread for large
+ * Synchronous: callers should run this off the main thread for large
  * installs, or accept a brief UI stall for small ones. */
 gboolean gog_uninstall_game (GogGame *game, GError **error);
 

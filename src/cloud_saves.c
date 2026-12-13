@@ -414,6 +414,8 @@ match_case (const char *path)
   return g_string_free (out, FALSE);
 }
 
+static gchar **rule_parts (const char *rest);
+
 gchar *
 gog_cloud_resolve_location (const char *location, const GogCloudGame *game)
 {
@@ -469,9 +471,16 @@ gog_cloud_resolve_location (const char *location, const GogCloudGame *game)
       base = g_build_filename (game->wine_root, "drive_c", NULL);
       rest += 2;
     }
-  gchar *joined = g_build_filename (base, rest, NULL);
-  gchar *path = match_case (joined);
-  g_free (joined);
+  /* A folder of the game's own below base: never base itself, or above it. */
+  gchar **parts = rule_parts (rest);
+  gchar *path = NULL;
+  if (parts)
+    {
+      gchar *joined = g_build_filename (base, rest, NULL);
+      path = match_case (joined);
+      g_free (joined);
+    }
+  g_strfreev (parts);
   g_free (base);
   g_free (text);
   return path;
@@ -678,6 +687,56 @@ gog_cloud_save_folder (gint64 product_id, const char *name, const char *folder, 
   return ok;
 }
 
+/* dir, or where it really is, is a or above it. */
+static gboolean
+covers (const char *dir, const char *a)
+{
+  if (!a)
+    return FALSE;
+  gchar *canon = g_canonicalize_filename (dir, "/");
+  gchar *real = realpath (canon, NULL);
+  gboolean covers = is_or_above (canon, a) || (real && is_or_above (real, a));
+  free (real);
+  g_free (canon);
+  return covers;
+}
+
+/* A usable save folder that isn't the game's install folder, its prefix,
+ * the prefix's drive C or user folders, or above any of them. */
+static gboolean
+folder_fits_game (const char *folder, const GogCloudGame *game)
+{
+  if (!gog_cloud_folder_is_usable (folder) || covers (folder, game->install_dir) ||
+      covers (folder, game->wine_root))
+    return FALSE;
+  gboolean ok = TRUE;
+  if (game->wine_root)
+    {
+      gchar *profile = profile_dir (game);
+      static const char *const kept[] = { "drive_c", "drive_c/users", "drive_c/users/Public" };
+      ok = !covers (folder, profile);
+      for (guint i = 0; i < G_N_ELEMENTS (kept) && ok; i++)
+        {
+          gchar *dir = g_build_filename (game->wine_root, kept[i], NULL);
+          ok = !covers (folder, dir);
+          g_free (dir);
+        }
+      static const char *const in_profile[] = { "Documents", "AppData", "AppData/Roaming",
+                                                 "AppData/Local", "AppData/LocalLow",
+                                                 "Saved Games", "Desktop" };
+      for (guint i = 0; i < G_N_ELEMENTS (in_profile) && ok; i++)
+        {
+          gchar *dir = g_build_filename (profile, in_profile[i], NULL);
+          gchar *found = match_case (dir);
+          ok = !covers (folder, found);
+          g_free (found);
+          g_free (dir);
+        }
+      g_free (profile);
+    }
+  return ok;
+}
+
 GPtrArray *
 gog_cloud_place_locations (GStrv templates, const GogCloudGame *game)
 {
@@ -690,6 +749,10 @@ gog_cloud_place_locations (GStrv templates, const GogCloudGame *game)
       if (game->wine_root)
         {
           loc->folder = gog_cloud_resolve_location (t[1], game);
+          /* Not one whose whole contents would be sent: Wine's Documents is
+           * a link to the home folder's, and the game or the prefix itself. */
+          if (loc->folder && !folder_fits_game (loc->folder, game))
+            g_clear_pointer (&loc->folder, g_free);
           if (!loc->folder)
             {
               g_warning ("Cloud saves: can't place %s (%s)", t[0], t[1]);
@@ -702,19 +765,19 @@ gog_cloud_place_locations (GStrv templates, const GogCloudGame *game)
         {
           const char *chosen = game->chosen ? g_hash_table_lookup (game->chosen, t[0]) : NULL;
           gchar *rule = gog_cloud_linux_rule (t[1], game);
-          if (chosen && gog_cloud_folder_is_usable (chosen))
+          if (chosen && folder_fits_game (chosen, game))
             {
               loc->folder = g_strdup (chosen);
               loc->source = GOG_CLOUD_FOLDER_CHOSEN;
             }
           /* Only one the game has made: another engine's game keeps its
            * saves somewhere else, and gets nothing put where it won't look. */
-          else if (rule && g_file_test (rule, G_FILE_TEST_IS_DIR) && gog_cloud_folder_is_usable (rule))
+          else if (rule && g_file_test (rule, G_FILE_TEST_IS_DIR) && folder_fits_game (rule, game))
             {
               loc->folder = g_steal_pointer (&rule);
               loc->source = GOG_CLOUD_FOLDER_RULE;
             }
-          else if (rule && gog_cloud_folder_is_usable (rule))
+          else if (rule && folder_fits_game (rule, game))
             loc->suggestion = g_steal_pointer (&rule);
           g_free (rule);
         }
@@ -773,6 +836,7 @@ gog_cloud_parse_listing (const char *json)
       GogCloudFile *file = g_new0 (GogCloudFile, 1);
       file->name = g_strdup (name);
       file->state = GOG_CLOUD_ONLY_ON_GOG;
+      file->on_cloud = TRUE;
       file->cloud_size = (guint64) ju_get_int64 (entry, "bytes", 0);
       file->cloud_mtime = parse_time (ju_get_string (entry, "last_modified", NULL));
       const char *hash = ju_get_string (entry, "hash", NULL);
@@ -1073,11 +1137,18 @@ gog_cloud_merge_local (GPtrArray *files, GPtrArray *locations)
         file->local_path = g_build_filename (folder, strchr (file->name, '/') + 1, NULL);
       else
         file->state = GOG_CLOUD_NO_FOLDER;
-      if (file->cloud_mtime > 0 && file->local_mtime > 0)
+      if (file->on_cloud && file->local_mtime > 0)
         {
           gchar *md5 = file->cloud_hash ? file_md5 (file->local_path) : NULL;
-          file->state = gog_cloud_compare (file->local_mtime, file->local_size, md5,
-                                           file->cloud_mtime, file->cloud_size, file->cloud_hash);
+          if (file->cloud_mtime > 0)
+            file->state = gog_cloud_compare (file->local_mtime, file->local_size, md5,
+                                             file->cloud_mtime, file->cloud_size, file->cloud_hash);
+          /* GOG gave no time to tell by: fetching GOG's keeps this one in
+           * the backups, while sending this one would lose GOG's. */
+          else if (md5 && g_ascii_strcasecmp (md5, file->cloud_hash) == 0)
+            file->state = GOG_CLOUD_IN_SYNC;
+          else
+            file->state = GOG_CLOUD_NEWER_ON_GOG;
           g_free (md5);
         }
     }
@@ -1185,7 +1256,7 @@ gog_cloud_download (GogCloudSession *session, GPtrArray *files, const char *back
       GogCloudFile *file = g_ptr_array_index (files, i);
       if (progress)
         progress (i, files->len, file->name, user_data);
-      if (!file->local_path || !file->cloud_mtime)
+      if (!file->local_path || !file->on_cloud)
         continue;
       gchar *dir = g_path_get_dirname (file->local_path);
       if (g_mkdir_with_parents (dir, 0755) != 0)
@@ -1230,9 +1301,9 @@ gog_cloud_download (GogCloudSession *session, GPtrArray *files, const char *back
           g_set_error (error, GOG_CLOUD_ERROR, GOG_CLOUD_ERROR_FAILED, "Could not replace %s: %s",
                        file->local_path, g_strerror (errno));
         }
-      if (ok)
+      if (ok && file->cloud_mtime > 0)
         set_mtime (file->local_path, file->cloud_mtime);
-      else
+      else if (!ok)
         g_unlink (part);
       g_free (part);
       if (!ok)

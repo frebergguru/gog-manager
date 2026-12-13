@@ -622,7 +622,7 @@ gog_show_install_dialog (GtkWindow *parent, GogGame *game, GogInstallerInfo *ins
     }
   else
     {
-      GtkWidget *info = gtk_label_new ("This is a native Linux installer — no Wine/Proton needed.");
+      GtkWidget *info = gtk_label_new ("This is a native Linux installer: no Wine/Proton needed.");
       gtk_widget_set_halign (info, GTK_ALIGN_START);
       gtk_widget_add_css_class (info, "dim-label");
       gtk_box_append (GTK_BOX (ctx->setup_box), info);

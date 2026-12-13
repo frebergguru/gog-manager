@@ -1581,7 +1581,7 @@ emit_overall (GogSyncJob *job, DownloadState *state, gboolean force)
   gchar *have = g_format_size (bytes);
   gchar *of = g_format_size (total);
   guint files_total = MAX (job->total_files, state->completed_files);
-  gchar *msg = g_strdup_printf ("%.0f%% — %s of %s, %u of %u files done",
+  gchar *msg = g_strdup_printf ("%.0f%%, %s of %s, %u of %u files done",
                                 total ? 100.0 * bytes / total : 0, have, of,
                                 state->completed_files, files_total);
   job_progress (job, total ? (double) bytes / total : -1, msg);
@@ -2017,6 +2017,10 @@ delete_replaced_orphans (GogSyncJob *job, const char *listed, const char *const 
       gboolean ours = FALSE;
       for (const char *const *g = games; *g && !ours; g++)
         {
+          /* A name that is no folder of its own would widen it to the
+           * whole library. */
+          if (!**g || g_str_equal (*g, ".") || g_str_equal (*g, "..") || strchr (*g, '/'))
+            continue;
           /* With the slash, or "game" would also match "game_goty". */
           gchar *game_dir = g_build_filename (job->library_dir, *g, NULL);
           gchar *folder = g_strconcat (game_dir, G_DIR_SEPARATOR_S, NULL);

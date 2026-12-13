@@ -6,7 +6,7 @@
 #
 # The app uses libadwaita 1.6 APIs (AdwSpinner), which the apt-based Ubuntu
 # runners don't ship, so the build runs inside an Arch Linux container (rolling,
-# always current — matching the project's dev distro). This sets the AppImage's
+# always current, matching the project's dev distro). This sets the AppImage's
 # glibc baseline to Arch's current glibc, so it targets recent/rolling distros.
 # The build script also builds the newest lgogdownloader release into it.
 name: AppImage

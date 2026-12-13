@@ -18,7 +18,7 @@
         or controller support.
       - Show it as a row on the library page or a sidebar filter.
       - Give each suggestion its reason as text, e.g. "Shares RPG, Fantasy
-        with 3 of your installed games" — not only colour or ranking.
+        with 3 of your installed games", not only colour or ranking.
       - Keyboard and screen reader reachable like the rest of the library.
       - Done as the For You page (the star button); features are left out
         of the scoring (achievements, cloud saves say nothing about a game).

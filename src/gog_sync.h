@@ -219,13 +219,13 @@ const char *gog_sync_job_get_summary (GogSyncJob *self);
 gchar *gog_sync_describe_repair (const char *output);
 
 /* Signals (all emitted on the main-loop thread):
- *   "progress" (gdouble fraction, gchar *message) — fraction -1 when unknown.
+ *   "progress" (gdouble fraction, gchar *message): fraction -1 when unknown.
  *     While downloading, the fraction is of all the bytes to download.
  *   "file-progress" (gint slot, gchar *filename, gdouble fraction, gchar *detail)
- *     — one download thread's file; filename NULL when the slot is idle.
+ *     : one download thread's file; filename NULL when the slot is idle.
  *     detail is lgogdownloader's "12.3/100.0MB @ 2.1MB/s ETA: 40s".
  *   "log-line" (gchar *line)
- *   "finished" (gboolean success, gchar *error_message) — NULL on success. */
+ *   "finished" (gboolean success, gchar *error_message): NULL on success. */
 void gog_sync_job_start  (GogSyncJob *self);
 void gog_sync_job_cancel (GogSyncJob *self);
 
