@@ -6,6 +6,8 @@ All notable changes to GOG Manager are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-14
+
 ### Added
 - **Cloud Saves** on the page of a Windows game installed with Wine or
   Proton: the game's saves in GOG Galaxy's cloud and here, each the same,
@@ -33,6 +35,11 @@ All notable changes to GOG Manager are listed here. The format follows
 ### Fixed
 - Summaries from GOG's games database that are HTML (The Witcher 3's) were
   shown with their tags on the game page.
+- Closing the login window while lgogdownloader was saving the login
+  stopped it half way.
+- Images and details from GOG are fetched over https only.
+- A malformed game name from lgogdownloader could widen the cleanup of
+  replaced downloads beyond that game's folder.
 
 ## [0.7.0] - 2026-10-21
 
@@ -416,7 +423,8 @@ All notable changes to GOG Manager are listed here. The format follows
   keeps them.
 - Single-file AppImage, built and published by CI.
 
-[Unreleased]: https://github.com/frebergguru/gog-manager/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/frebergguru/gog-manager/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/frebergguru/gog-manager/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/frebergguru/gog-manager/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/frebergguru/gog-manager/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/frebergguru/gog-manager/compare/v0.4.0...v0.5.0
