@@ -84,6 +84,15 @@ login. GOG Manager can show GOG's login page for it.
   replacing a newer save; **Replace with GOG's** asks first and copies the
   saves it replaces to `cloud-save-backups/` in the config folder. It uses
   lgogdownloader's GOG login (only reads it) for a login of the game's own.
+  A native Linux install shares the same saves as the Windows build: GOG
+  only names the Windows save folders, so each one needs its folder here.
+  GOG Manager finds the usual ones once the game has made them (SDL's
+  `$XDG_DATA_HOME/<org>/<game>` for `%APPDATA%\<org>\<game>`, Unity's
+  `$XDG_CONFIG_HOME/unity3d/<company>/<product>` for `LocalLow`, and the
+  install folder), and the player chooses the others in the Cloud Saves
+  window. It refuses the home folder and the like, whose whole contents
+  would be uploaded. The two builds share saves only when both use the
+  same save files.
 - **Download languages** — by default each game's original language (looked
   up on Wikidata) plus the languages ticked under **Also Download** in
   Preferences; each game can have its own choice.
@@ -390,6 +399,7 @@ Files an older version kept directly next to the executable are moved into
 | `<config dir>/gog-manager-categories.json` | GOG's store details per game: categories, features, tags, languages, requirements, age ratings, editions |
 | `<config dir>/gog-manager-original-languages.json` | Each game's original language (from Wikidata), for the default download languages |
 | `<config dir>/gog-manager-gamesdb.json` | Details from GOG's games database (summary, genres, developers, themes, rating, screenshot and video links...) |
+| `<config dir>/gog-manager-cloud-folders.json` | The save folders chosen for native Linux games' cloud saves |
 | `<config dir>/cloud-save-backups/<id>/` | Saves replaced by a cloud-save download, the last ten times for each game |
 | `<config dir>/gamesdb-images/` | Box art, backgrounds and the screenshots you have looked at, from GOG's games database |
 | `$XDG_DATA_HOME/gog-manager/proton/<tag>/` | Downloaded GE-Proton builds |

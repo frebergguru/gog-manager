@@ -9,6 +9,7 @@
 #include <curl/curl.h>
 #include <glib/gstdio.h>
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 #include <utime.h>
 
@@ -29,8 +30,29 @@ struct _GogCloudSession
   gchar *client_id;
   gchar *user_id;
   gchar *token;      /* the game client's access token; never written anywhere */
-  GStrv locations;   /* name, folder, name, folder... */
+  GPtrArray *locations; /* GogCloudLocation* */
 };
+
+/* Chosen save folders of native installs, per game. */
+#define FOLDERS_FILE "gog-manager-cloud-folders.json"
+
+void
+gog_cloud_location_free (GogCloudLocation *location)
+{
+  if (!location)
+    return;
+  g_free (location->name);
+  g_free (location->location);
+  g_free (location->folder);
+  g_free (location->suggestion);
+  g_free (location);
+}
+
+GPtrArray *
+gog_cloud_session_get_locations (GogCloudSession *session)
+{
+  return session->locations;
+}
 
 void
 gog_cloud_file_free (GogCloudFile *file)
@@ -53,7 +75,8 @@ gog_cloud_session_free (GogCloudSession *session)
   if (session->token)
     memset (session->token, 0, strlen (session->token));
   g_free (session->token);
-  g_strfreev (session->locations);
+  if (session->locations)
+    g_ptr_array_unref (session->locations);
   g_free (session);
 }
 
@@ -394,6 +417,8 @@ match_case (const char *path)
 gchar *
 gog_cloud_resolve_location (const char *location, const GogCloudGame *game)
 {
+  if (!game->wine_root)
+    return NULL;
   gchar *text = g_strdup (location);
   g_strdelimit (text, "\\", '/');
   gchar *base = NULL;
@@ -450,6 +475,252 @@ gog_cloud_resolve_location (const char *location, const GogCloudGame *game)
   g_free (base);
   g_free (text);
   return path;
+}
+
+/* The folders of rest ("/Org/Game", backslashes made slashes), at least
+ * one and none "." or "..". NULL otherwise. Transfer full. */
+static gchar **
+rule_parts (const char *rest)
+{
+  gchar **parts = g_strsplit (rest, "/", -1);
+  GPtrArray *out = g_ptr_array_new ();
+  gboolean ok = TRUE;
+  for (gchar **p = parts; *p && ok; p++)
+    {
+      if (!**p)
+        continue;
+      ok = !g_str_equal (*p, ".") && !g_str_equal (*p, "..");
+      g_ptr_array_add (out, g_strdup (*p));
+    }
+  g_strfreev (parts);
+  ok = ok && out->len > 0;
+  g_ptr_array_add (out, NULL);
+  gchar **result = (gchar **) g_ptr_array_free (out, FALSE);
+  if (!ok)
+    {
+      g_strfreev (result);
+      return NULL;
+    }
+  return result;
+}
+
+/* base with parts under it, case matched. Transfer full. */
+static gchar *
+under (const char *base, gchar **parts)
+{
+  gchar *rest = g_strjoinv ("/", parts);
+  gchar *joined = g_build_filename (base, rest, NULL);
+  gchar *path = match_case (joined);
+  g_free (joined);
+  g_free (rest);
+  return path;
+}
+
+gchar *
+gog_cloud_linux_rule (const char *location, const GogCloudGame *game)
+{
+  gchar *text = g_strdup (location);
+  g_strdelimit (text, "\\", '/');
+  const char *end = g_str_has_prefix (text, "<?") ? strstr (text, "?>") : NULL;
+  gchar **parts = end ? rule_parts (end + 2) : NULL;
+  gchar *var = end ? g_strndup (text + 2, end - text - 2) : NULL;
+  gchar *path = NULL;
+  if (!parts)
+    ;
+  else if (g_str_equal (var, "APPLICATION_DATA_ROAMING"))
+    path = under (g_get_user_data_dir (), parts);
+  else if (g_str_equal (var, "APPLICATION_DATA_LOCAL_LOW"))
+    {
+      gchar *unity = g_build_filename (g_get_user_config_dir (), "unity3d", NULL);
+      path = under (unity, parts);
+      g_free (unity);
+    }
+  else if (g_str_equal (var, "INSTALL") && game->install_dir)
+    {
+      path = under (game->install_dir, parts);
+      if (!g_file_test (path, G_FILE_TEST_EXISTS))
+        {
+          gchar *game_dir = g_build_filename (game->install_dir, "game", NULL);
+          gchar *other = under (game_dir, parts);
+          g_free (game_dir);
+          if (g_file_test (other, G_FILE_TEST_EXISTS))
+            {
+              g_free (path);
+              path = other;
+            }
+          else
+            g_free (other);
+        }
+    }
+  g_strfreev (parts);
+  g_free (var);
+  g_free (text);
+  return path;
+}
+
+/* TRUE when dir is a or above it. */
+static gboolean
+is_or_above (const char *dir, const char *a)
+{
+  if (!a)
+    return FALSE;
+  gchar *canon = g_canonicalize_filename (a, "/");
+  gsize n = strlen (dir);
+  gboolean above = g_str_equal (dir, canon) || g_str_equal (dir, "/") ||
+                   (g_str_has_prefix (canon, dir) && canon[n] == '/');
+  g_free (canon);
+  return above;
+}
+
+gboolean
+gog_cloud_folder_is_usable (const char *folder)
+{
+  if (!folder || !g_path_is_absolute (folder))
+    return FALSE;
+  gchar *dir = g_canonicalize_filename (folder, "/");
+  gchar *real = realpath (dir, NULL);
+  gboolean ok = !g_str_equal (dir, "/") && !(real && g_str_equal (real, "/"));
+  const char *home = g_get_home_dir ();
+  gchar *local = g_build_filename (home, ".local", NULL);
+  const char *kept[] = { home, local, g_get_user_data_dir (), g_get_user_config_dir (),
+                         g_get_user_cache_dir (), g_get_user_state_dir () };
+  for (guint i = 0; i < G_N_ELEMENTS (kept) && ok; i++)
+    ok = !is_or_above (dir, kept[i]) && !(real && is_or_above (real, kept[i]));
+  for (int d = 0; d < G_USER_N_DIRECTORIES && ok; d++)
+    {
+      const char *special = g_get_user_special_dir (d);
+      ok = !is_or_above (dir, special) && !(real && is_or_above (real, special));
+    }
+  g_free (local);
+  free (real);
+  g_free (dir);
+  return ok;
+}
+
+GHashTable *
+gog_cloud_read_folders (const char *path, gint64 product_id)
+{
+  GHashTable *folders = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+  json_object *root = ju_load_file (path, NULL);
+  gchar *id = g_strdup_printf ("%" G_GINT64_FORMAT, product_id);
+  json_object *game = ju_get_obj (root, id);
+  if (game && json_object_is_type (game, json_type_object))
+    {
+      json_object_object_foreach (game, name, value)
+        if (json_object_is_type (value, json_type_string) &&
+            gog_cloud_folder_is_usable (json_object_get_string (value)))
+          g_hash_table_insert (folders, g_strdup (name), g_strdup (json_object_get_string (value)));
+    }
+  g_free (id);
+  if (root)
+    json_object_put (root);
+  return folders;
+}
+
+gboolean
+gog_cloud_write_folder (const char *path, gint64 product_id, const char *name,
+                        const char *folder, GError **error)
+{
+  if (folder && !gog_cloud_folder_is_usable (folder))
+    {
+      g_set_error (error, GOG_CLOUD_ERROR, GOG_CLOUD_ERROR_FAILED,
+                   "%s can't be a save folder: everything in it would be uploaded.", folder);
+      return FALSE;
+    }
+  json_object *root = ju_load_file (path, NULL);
+  if (!root || !json_object_is_type (root, json_type_object))
+    {
+      if (root)
+        json_object_put (root);
+      root = json_object_new_object ();
+    }
+  gchar *id = g_strdup_printf ("%" G_GINT64_FORMAT, product_id);
+  json_object *game = ju_get_obj (root, id);
+  if (!game || !json_object_is_type (game, json_type_object))
+    {
+      game = json_object_new_object ();
+      json_object_object_add (root, id, game);
+    }
+  if (folder)
+    json_object_object_add (game, name, json_object_new_string (folder));
+  else
+    json_object_object_del (game, name);
+  if (json_object_object_length (game) == 0)
+    json_object_object_del (root, id);
+  g_free (id);
+  const char *text = json_object_to_json_string_ext (root, JSON_C_TO_STRING_PRETTY);
+  gboolean ok = g_file_set_contents (path, text, -1, error);
+  json_object_put (root);
+  return ok;
+}
+
+G_LOCK_DEFINE_STATIC (folders);
+
+GHashTable *
+gog_cloud_load_folders (gint64 product_id)
+{
+  gchar *path = gog_config_app_file (FOLDERS_FILE);
+  G_LOCK (folders);
+  GHashTable *folders = gog_cloud_read_folders (path, product_id);
+  G_UNLOCK (folders);
+  g_free (path);
+  return folders;
+}
+
+gboolean
+gog_cloud_save_folder (gint64 product_id, const char *name, const char *folder, GError **error)
+{
+  gchar *path = gog_config_app_file (FOLDERS_FILE);
+  G_LOCK (folders);
+  gboolean ok = gog_cloud_write_folder (path, product_id, name, folder, error);
+  G_UNLOCK (folders);
+  g_free (path);
+  return ok;
+}
+
+GPtrArray *
+gog_cloud_place_locations (GStrv templates, const GogCloudGame *game)
+{
+  GPtrArray *out = g_ptr_array_new_with_free_func ((GDestroyNotify) gog_cloud_location_free);
+  for (GStrv t = templates; t && t[0] && t[1]; t += 2)
+    {
+      GogCloudLocation *loc = g_new0 (GogCloudLocation, 1);
+      loc->name = g_strdup (t[0]);
+      loc->location = g_strdup (t[1]);
+      if (game->wine_root)
+        {
+          loc->folder = gog_cloud_resolve_location (t[1], game);
+          if (!loc->folder)
+            {
+              g_warning ("Cloud saves: can't place %s (%s)", t[0], t[1]);
+              gog_cloud_location_free (loc);
+              continue;
+            }
+          loc->source = GOG_CLOUD_FOLDER_PREFIX;
+        }
+      else
+        {
+          const char *chosen = game->chosen ? g_hash_table_lookup (game->chosen, t[0]) : NULL;
+          gchar *rule = gog_cloud_linux_rule (t[1], game);
+          if (chosen && gog_cloud_folder_is_usable (chosen))
+            {
+              loc->folder = g_strdup (chosen);
+              loc->source = GOG_CLOUD_FOLDER_CHOSEN;
+            }
+          /* Only one the game has made: another engine's game keeps its
+           * saves somewhere else, and gets nothing put where it won't look. */
+          else if (rule && g_file_test (rule, G_FILE_TEST_IS_DIR) && gog_cloud_folder_is_usable (rule))
+            {
+              loc->folder = g_steal_pointer (&rule);
+              loc->source = GOG_CLOUD_FOLDER_RULE;
+            }
+          else if (rule && gog_cloud_folder_is_usable (rule))
+            loc->suggestion = g_steal_pointer (&rule);
+          g_free (rule);
+        }
+      g_ptr_array_add (out, loc);
+    }
+  return out;
 }
 
 gboolean
@@ -675,21 +946,10 @@ gog_cloud_connect (const GogCloudGame *game, GCancellable *cancellable, GError *
                              "GOG keeps no cloud saves for this game.");
       if (templates)
         {
-          GPtrArray *locations = g_ptr_array_new ();
-          for (GStrv t = templates; t[0] && t[1]; t += 2)
-            {
-              gchar *folder = gog_cloud_resolve_location (t[1], game);
-              if (!folder)
-                {
-                  g_warning ("Cloud saves: can't place %s (%s)", t[0], t[1]);
-                  continue;
-                }
-              g_ptr_array_add (locations, g_strdup (t[0]));
-              g_ptr_array_add (locations, folder);
-            }
-          g_ptr_array_add (locations, NULL);
-          session->locations = (GStrv) g_ptr_array_free (locations, FALSE);
-          ok = session->locations[0] != NULL;
+          /* A native install's locations are all kept, those without a
+           * folder too, for the player to choose one. */
+          session->locations = gog_cloud_place_locations (templates, game);
+          ok = session->locations->len > 0;
           if (!ok)
             g_set_error_literal (error, GOG_CLOUD_ERROR, GOG_CLOUD_ERROR_NOT_SUPPORTED,
                                  "GOG keeps this game's saves in places a Wine prefix doesn't "
@@ -715,14 +975,17 @@ gog_cloud_connect (const GogCloudGame *game, GCancellable *cancellable, GError *
 
 /* The folder of the location a name is under; NULL if none. */
 static const char *
-location_folder (GogCloudSession *session, const char *name)
+location_folder (GPtrArray *locations, const char *name)
 {
   const char *slash = strchr (name, '/');
   if (!slash)
     return NULL;
-  for (GStrv l = session->locations; l[0] && l[1]; l += 2)
-    if (strlen (l[0]) == (gsize) (slash - name) && strncmp (l[0], name, slash - name) == 0)
-      return l[1];
+  for (guint i = 0; i < locations->len; i++)
+    {
+      GogCloudLocation *l = g_ptr_array_index (locations, i);
+      if (strlen (l->name) == (gsize) (slash - name) && strncmp (l->name, name, slash - name) == 0)
+        return l->folder;
+    }
   return NULL;
 }
 
@@ -780,25 +1043,36 @@ gog_cloud_list (GogCloudSession *session, GCancellable *cancellable, GError **er
   g_free (url);
   if (!json)
     return NULL;
-  GPtrArray *files = gog_cloud_parse_listing (json);
+  GPtrArray *files = gog_cloud_merge_local (gog_cloud_parse_listing (json), session->locations);
   g_free (json);
+  return files;
+}
 
+GPtrArray *
+gog_cloud_merge_local (GPtrArray *files, GPtrArray *locations)
+{
   GHashTable *by_name = g_hash_table_new (g_str_hash, g_str_equal);
   for (guint i = 0; i < files->len; i++)
     {
       GogCloudFile *file = g_ptr_array_index (files, i);
       g_hash_table_insert (by_name, file->name, file);
     }
-  for (GStrv l = session->locations; l[0] && l[1]; l += 2)
-    add_local_files (by_name, files, l[0], l[1]);
+  for (guint i = 0; i < locations->len; i++)
+    {
+      GogCloudLocation *l = g_ptr_array_index (locations, i);
+      if (l->folder)
+        add_local_files (by_name, files, l->name, l->folder);
+    }
   g_hash_table_unref (by_name);
 
   for (guint i = 0; i < files->len; i++)
     {
       GogCloudFile *file = g_ptr_array_index (files, i);
-      const char *folder = location_folder (session, file->name);
+      const char *folder = location_folder (locations, file->name);
       if (folder)
         file->local_path = g_build_filename (folder, strchr (file->name, '/') + 1, NULL);
+      else
+        file->state = GOG_CLOUD_NO_FOLDER;
       if (file->cloud_mtime > 0 && file->local_mtime > 0)
         {
           gchar *md5 = file->cloud_hash ? file_md5 (file->local_path) : NULL;

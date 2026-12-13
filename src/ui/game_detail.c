@@ -583,8 +583,8 @@ on_cloud_saves_clicked (GtkButton *button, gpointer user_data)
   gog_show_cloud_saves_dialog (self->parent_window, self->game);
 }
 
-/* Every downloaded game's files can be checked against GOG's, and a Windows
- * game's saves go to and from GOG Galaxy's cloud. */
+/* Every downloaded game's files can be checked against GOG's, and an installed
+ * game's saves (Wine, Proton or native Linux) go to and from GOG Galaxy's cloud. */
 static void
 build_tools_row (GogGameDetail *self)
 {

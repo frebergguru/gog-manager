@@ -16,6 +16,11 @@ All notable changes to GOG Manager are listed here. The format follows
   copied to a backup folder. GOG Manager does this itself, with
   lgogdownloader's GOG login, which it only reads; a **Log In to GOG**
   button shows when that login has to be renewed.
+- **Cloud Saves for native Linux games**, to the same place in GOG's cloud
+  as the Windows build's, so a player can switch between the two. Each save
+  folder GOG names for Windows gets its folder here: SDL's and Unity's
+  usual ones and the install folder are found once the game has made them,
+  and the others are chosen once per game in the Cloud Saves window.
 - **Play history**: when each game was last played and for how long,
   counted from Play until the game quits, on the game page and as a
   **Last played** sort. It is kept when a game is uninstalled.

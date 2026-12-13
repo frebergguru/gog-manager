@@ -9,8 +9,8 @@
 
 G_BEGIN_DECLS
 
-/* GOG Galaxy's cloud saves for a Windows game installed in a Wine or Proton
- * prefix, the way GOG Galaxy itself does them:
+/* GOG Galaxy's cloud saves for a game installed in a Wine or Proton prefix,
+ * or natively for Linux, the way GOG Galaxy itself does them:
  *   1. the game's newest Galaxy (generation 2) build on content-system.gog.com
  *      and its manifest give the game's client id and secret;
  *   2. lgogdownloader's GOG Galaxy login (its galaxy_tokens.json, only read)
@@ -18,7 +18,8 @@ G_BEGIN_DECLS
  *      without a new session, as Galaxy does;
  *   3. remote-config.gog.com says where the game keeps its saves
  *      ("<?APPLICATION_DATA_ROAMING?>\\StardewValley"), found here in the
- *      prefix;
+ *      prefix, or for a native Linux install in the folder the player chose
+ *      for it or a known rule's (see gog_cloud_linux_rule());
  *   4. cloudstorage.gog.com/v1/<user>/<client> lists, sends and fetches them.
  * Blocking: call these from a worker thread. */
 
@@ -39,6 +40,7 @@ typedef enum
   GOG_CLOUD_ONLY_HERE,
   GOG_CLOUD_NEWER_ON_GOG,
   GOG_CLOUD_NEWER_HERE,
+  GOG_CLOUD_NO_FOLDER,    /* on GOG, under a location with no folder here */
 } GogCloudState;
 
 typedef struct
@@ -61,10 +63,34 @@ typedef struct
 {
   gint64 product_id;
   const char *install_dir;
-  const char *wine_root; /* the prefix's root, which has drive_c */
+  const char *wine_root; /* the prefix's root, which has drive_c; NULL for a
+                          * native Linux install */
   const char *wine_user; /* the user folder under drive_c/users, e.g. "steamuser";
                           * another one found there is used when it is missing */
+  GHashTable *chosen;    /* native: location name -> the folder the player chose
+                          * for it (gog_cloud_load_folders()); may be NULL */
 } GogCloudGame;
+
+/* Where a save location's folder here came from. */
+typedef enum
+{
+  GOG_CLOUD_FOLDER_NONE,   /* none yet: the player has to choose one */
+  GOG_CLOUD_FOLDER_PREFIX, /* in the Wine or Proton prefix */
+  GOG_CLOUD_FOLDER_RULE,   /* a known rule's folder, which the game has made */
+  GOG_CLOUD_FOLDER_CHOSEN, /* the one the player chose */
+} GogCloudFolderSource;
+
+typedef struct
+{
+  gchar *name;       /* GOG's name for it, the cloud side */
+  gchar *location;   /* GOG's Windows template */
+  gchar *folder;     /* the folder here; NULL with GOG_CLOUD_FOLDER_NONE */
+  gchar *suggestion; /* with GOG_CLOUD_FOLDER_NONE: a known rule's folder,
+                      * which the game hasn't made yet; else NULL */
+  GogCloudFolderSource source;
+} GogCloudLocation;
+
+void gog_cloud_location_free (GogCloudLocation *location);
 
 typedef struct _GogCloudSession GogCloudSession;
 
@@ -72,6 +98,10 @@ typedef struct _GogCloudSession GogCloudSession;
 GogCloudSession *gog_cloud_connect (const GogCloudGame *game, GCancellable *cancellable,
                                     GError **error);
 void             gog_cloud_session_free (GogCloudSession *session);
+
+/* The game's save locations and their folders here. Element type:
+ * GogCloudLocation*. Transfer none: ref it to keep it. */
+GPtrArray *gog_cloud_session_get_locations (GogCloudSession *session);
 
 /* Every save, on GOG or here, sorted by name. Element type: GogCloudFile*. */
 GPtrArray *gog_cloud_list (GogCloudSession *session, GCancellable *cancellable, GError **error);
@@ -95,6 +125,20 @@ gboolean gog_cloud_upload (GogCloudSession *session, GPtrArray *files, GogCloudP
  * (the newest ten are kept). Transfer full. */
 gchar *gog_cloud_backup_dir (gint64 product_id);
 
+/* The folders the player chose for a native install's save locations:
+ * location name -> folder. Never NULL. Transfer full. */
+GHashTable *gog_cloud_load_folders (gint64 product_id);
+
+/* Keeps folder as the one for location name of product_id; NULL forgets
+ * it, so the known rule, if any, is used again. */
+gboolean gog_cloud_save_folder (gint64 product_id, const char *name, const char *folder,
+                                GError **error);
+
+/* FALSE for a folder that must not be a save folder: not absolute, the
+ * root, the home folder or one above it, or the home folder's
+ * .local/share, .config and the like, whose whole contents would be sent. */
+gboolean gog_cloud_folder_is_usable (const char *folder);
+
 /* ---- the parts, exposed for tests ---- */
 
 /* The manifest address of the newest generation 2 build in a builds
@@ -116,6 +160,33 @@ GStrv gog_cloud_parse_locations (const char *json, const char *client_id);
  * backslashes made slashes, and each folder that exists in another case
  * found as it is. NULL for a variable it doesn't know. Transfer full. */
 gchar *gog_cloud_resolve_location (const char *location, const GogCloudGame *game);
+
+/* A location template as a folder for the native Linux build, by the rules
+ * game engines follow on both systems; NULL where there is none:
+ *   <?APPLICATION_DATA_ROAMING?>/org/game: SDL's pref path, $XDG_DATA_HOME/org/game;
+ *   <?APPLICATION_DATA_LOCAL_LOW?>/company/product: Unity's persistent data
+ *     path, $XDG_CONFIG_HOME/unity3d/company/product;
+ *   <?INSTALL?>/x: under the install folder, or its game folder (GOG's
+ *     Linux installers put the game there) when only that has it.
+ * At least one folder below the variable, and no "." or "..". Folders that
+ * exist in another case are found as they are. Whether it exists is the
+ * caller's to check. Transfer full. */
+gchar *gog_cloud_linux_rule (const char *location, const GogCloudGame *game);
+
+/* The chosen folders of file path (the format gog_cloud_load_folders()
+ * reads) for product_id, and keeping one there. */
+GHashTable *gog_cloud_read_folders (const char *path, gint64 product_id);
+gboolean    gog_cloud_write_folder (const char *path, gint64 product_id, const char *name,
+                                    const char *folder, GError **error);
+
+/* The save locations of a game from GOG's templates (name, template...):
+ * placed in the prefix, or for a native install in the chosen folder, else
+ * the known rule's when it exists, else none. Transfer full. */
+GPtrArray *gog_cloud_place_locations (GStrv templates, const GogCloudGame *game);
+
+/* A cloud listing (gog_cloud_parse_listing()) with the save files in the
+ * locations' folders added, each with its state. Takes listing. */
+GPtrArray *gog_cloud_merge_local (GPtrArray *listing, GPtrArray *locations);
 
 /* cloudstorage's listing as GogCloudFile*s with only the cloud fields set,
  * leaving out names that could reach outside a save folder. */
