@@ -30,6 +30,7 @@ OWN = {
     "usr/bin/lgogdownloader",
     "usr/share/applications/org.gogmanager.app.desktop",
     "usr/share/icons/hicolor/scalable/apps/org.gogmanager.app.svg",
+    "usr/share/metainfo/org.gogmanager.app.appdata.xml",
     "usr/share/man/man1/lgogdownloader.1",
     "usr/share/man/man1/lgogdownloader.1.gz",
     "usr/share/glib-2.0/schemas/gschemas.compiled",
