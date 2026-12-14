@@ -6,12 +6,6 @@ All notable changes to GOG Manager are listed here. The format follows
 
 ## [Unreleased]
 
-### Changed
-- **Uninstall** deletes the game's files in the background: the window
-  stays usable, the game page says **Uninstalling…** (also to screen
-  readers) and offers nothing else for that game until it is done, and
-  GOG Manager waits for it before it quits.
-
 ## [0.8.0] - 2026-12-14
 
 ### Added
@@ -37,6 +31,15 @@ All notable changes to GOG Manager are listed here. The format follows
   play) and **What to Play Next** (installed games not played for two
   months, or never), each with the reason in words. Made from your own
   library only, offline.
+
+### Changed
+- **Uninstall** deletes the game's files in the background: the window
+  stays usable, the game page says **Uninstalling…** (also to screen
+  readers, and the keyboard focus stays on it) and offers nothing else
+  for that game until it is done, and GOG Manager waits for it before it
+  quits.
+- The AppImage has a proper icon of its own and AppStream metadata, which
+  software centres show.
 
 ### Fixed
 - Summaries from GOG's games database that are HTML (The Witcher 3's) were

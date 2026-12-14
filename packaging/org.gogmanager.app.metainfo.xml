@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Copyright (C) 2026 Hypnotize -->
+<component type="desktop-application">
+  <id>org.gogmanager.app</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>GOG Manager</name>
+  <summary>Install and launch your GOG games</summary>
+  <developer id="io.github.frebergguru">
+    <name>Hypnotize</name>
+  </developer>
+  <description>
+    <p>
+      GOG Manager turns a folder of GOG offline installers into a library you
+      can browse, install, launch and manage, including Windows-only games,
+      which it runs through Wine or Proton.
+    </p>
+    <ul>
+      <li>New games and updates from GOG, downloaded with lgogdownloader</li>
+      <li>One-click installs for Linux and Windows games, with a GE-Proton downloader</li>
+      <li>GOG Galaxy cloud saves, for Windows and native Linux games</li>
+      <li>Play history, and suggestions of what to play next from your own library</li>
+      <li>Full keyboard control and screen reader support</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">org.gogmanager.app.desktop</launchable>
+  <url type="homepage">https://github.com/frebergguru/gog-manager</url>
+  <url type="bugtracker">https://github.com/frebergguru/gog-manager/issues</url>
+  <categories>
+    <category>Game</category>
+  </categories>
+  <provides>
+    <binary>gog-manager</binary>
+  </provides>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.8.0" date="2026-12-14"/>
+    <release version="0.7.0" date="2026-10-21"/>
+  </releases>
+</component>

@@ -85,6 +85,9 @@ install_data('LICENSE', 'LICENSES/LGPL-3.0-only.txt',
   install_dir : get_option('datadir') / 'licenses' / 'gog-manager')
 install_data('packaging/org.gogmanager.app.svg',
   install_dir : get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')
+# AppStream metadata, which software centres (and appimagetool) read.
+install_data('packaging/org.gogmanager.app.metainfo.xml',
+  install_dir : get_option('datadir') / 'metainfo')
 
 test_deps = [gtk_dep, adw_dep, gio_dep, json_dep, m_dep, curl_dep]
 test_support_sources = ['src/json_util.c', 'src/text_util.c', 'src/runner.c', 'src/proton_fetch.c',

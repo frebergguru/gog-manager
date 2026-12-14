@@ -469,6 +469,7 @@ packaging/
 ├── check-stripped.sh      Fails the release if any shipped binary is unstripped
 ├── collect-licenses.py    Ships every bundled library's license; fails the release if one has none
 ├── org.gogmanager.app.desktop
+├── org.gogmanager.app.metainfo.xml  AppStream metadata (software centres, appimagetool)
 └── org.gogmanager.app.svg
 
 LICENSES/

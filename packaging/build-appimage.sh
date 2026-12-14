@@ -25,6 +25,8 @@
 #   - meson, ninja, a C compiler, and the gtk4/libadwaita/json-c -dev packages
 #     (same as a normal build, see Compiling.md section 2)
 #   - patchelf, and one of wget/curl (to fetch the packaging tools)
+#   - rsvg-convert (librsvg), for the AppImage's PNG icon, and appstreamcli
+#     (appstream), which checks the AppStream metadata
 #   - python3 (for the strip check, packaging/check-stripped.sh, and
 #     packaging/collect-licenses.py)
 #   - pacman, dpkg or rpm: collect-licenses.py looks up which package each
@@ -268,6 +270,13 @@ rm -rf "$APPDIR/usr/lib/girepository-1.0"
 # machine's packages; stops the release if any has none.
 log "Shipping the licenses of the bundled libraries"
 python3 -I "$ROOT/packaging/collect-licenses.py" "$APPDIR"
+
+# The AppImage's own icon (.DirIcon), which file managers show, must be a
+# PNG: linuxdeploy leaves the SVG's, which appimagetool calls invalid.
+log "Making the AppImage's icon"
+rm -f "$APPDIR/.DirIcon"
+rsvg-convert -w 256 -h 256 -o "$APPDIR/.DirIcon" \
+  "$APPDIR/usr/share/icons/hicolor/scalable/apps/$DESKTOP_ID.svg"
 
 log "Building the AppImage"
 "$AT" "$APPDIR" "$OUTPUT"

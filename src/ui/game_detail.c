@@ -127,6 +127,34 @@ emit_changed (GogGameDetail *self)
   g_signal_emit (self, detail_signals[SIG_CHANGED], 0);
 }
 
+/* Takes focus off the action buttons before refresh() replaces them: the
+ * window would keep pointing at the one taken away. TRUE when they had it
+ * (or nothing had), so it belongs on the new ones. */
+static gboolean
+release_action_focus (GogGameDetail *self)
+{
+  GtkRoot *root = gtk_widget_get_root (GTK_WIDGET (self));
+  GtkWidget *focus = root ? gtk_root_get_focus (root) : NULL;
+  if (focus && !gtk_widget_is_ancestor (focus, GTK_WIDGET (self->action_box)))
+    return FALSE;
+  if (focus)
+    gtk_root_set_focus (root, NULL);
+  return TRUE;
+}
+
+/* Focuses widget, or else the first widget inside it that takes focus
+ * ("Uninstalling…" in its box). */
+static gboolean
+grab_first_focusable (GtkWidget *widget)
+{
+  if (gtk_widget_get_focusable (widget) && gtk_widget_grab_focus (widget))
+    return TRUE;
+  for (GtkWidget *c = gtk_widget_get_first_child (widget); c; c = gtk_widget_get_next_sibling (c))
+    if (gtk_widget_get_visible (c) && grab_first_focusable (c))
+      return TRUE;
+  return FALSE;
+}
+
 /* refresh() rebuilds the action buttons, so the one that had keyboard
  * focus is gone; give it to the first of the new ones. */
 static void
@@ -134,7 +162,7 @@ focus_first_action (GogGameDetail *self)
 {
   GtkWidget *first = gtk_widget_get_first_child (GTK_WIDGET (self->action_box));
   if (first && gtk_widget_get_mapped (first))
-    gtk_widget_grab_focus (first);
+    grab_first_focusable (first);
 }
 
 static void
@@ -308,6 +336,9 @@ uninstall_done (Uninstall *u, GError *error)
 
   if (alive)
     {
+      /* Focus goes to the new buttons only from where it was left: the
+       * page's own actions, or nowhere. */
+      gboolean refocus = shown && release_action_focus (self);
       gchar *spoken = shown || error ? g_strdup (message)
                                      : g_strdup_printf ("%s: %s", gog_game_get_title (u->game),
                                                         message);
@@ -315,10 +346,9 @@ uninstall_done (Uninstall *u, GError *error)
       gog_announce (GTK_WIDGET (self), spoken);
       g_free (spoken);
       if (shown)
-        {
-          refresh (self);
-          focus_first_action (self);
-        }
+        refresh (self);
+      if (refocus)
+        focus_first_action (self);
       emit_changed (self);
     }
   g_free (failed);
@@ -378,6 +408,7 @@ on_uninstall_response (const char *response, gpointer user_data)
   gchar *text = g_strdup_printf ("Uninstalling %s…", gog_game_get_title (u->game));
   gog_announce (GTK_WIDGET (self), text);
   g_free (text);
+  release_action_focus (self);
   refresh (self);
   focus_first_action (self);
   GTask *task = g_task_new (NULL, NULL, on_uninstall_finished, NULL);
@@ -769,6 +800,8 @@ build_action_row (GogGameDetail *self)
         gtk_box_append (GTK_BOX (busy), adw_spinner_new ());
       GtkWidget *label = gtk_label_new ("Uninstalling…");
       gtk_label_set_wrap (GTK_LABEL (label), TRUE);
+      /* It takes the focus the buttons had, so the keyboard isn't lost. */
+      gtk_label_set_selectable (GTK_LABEL (label), TRUE);
       gtk_box_append (GTK_BOX (busy), label);
       gtk_box_append (self->action_box, busy);
       return;
