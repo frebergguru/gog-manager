@@ -159,6 +159,12 @@ gchar **gog_sync_lgog_argv (const char *const *args);
 GPtrArray *gog_sync_parse_status (const char *output, const char *library_dir,
                                   const char *const *base_names);
 
+/* The game names in lgogdownloader's --list games output, one a line.
+ * A game with updates is printed with their count after the name
+ * ("cyberpunk_2077_game [1]"); only the name is kept. Empty lines are
+ * left out. Transfer full. */
+gchar **gog_sync_parse_game_list (const char *output);
+
 /* Fills in each pending file's part, language, size and label, and each
  * item's languages_offered, title, product_id and changelog, from `lgogdownloader --list j` output (other
  * lines before the JSON are skipped). Files not found keep part GAME (DLC

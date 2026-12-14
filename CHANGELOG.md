@@ -6,6 +6,14 @@ All notable changes to GOG Manager are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- A game with updates on GOG had its files filed under the game listed
+  before it (Cyberpunk 2077's under Cuphead, Thief Gold's under Thief),
+  and downloading them then failed with "lgogdownloader skipped it without
+  saying why". lgogdownloader prints such a game with its update count
+  after the name, and that count was read as part of the name. The quick
+  check missed these games for the same reason.
+
 ## [0.8.0] - 2026-12-14
 
 ### Added

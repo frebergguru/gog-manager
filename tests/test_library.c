@@ -265,6 +265,41 @@ test_all_languages_listed_once (void)
   g_free (root);
 }
 
+/* lgogdownloader --list games prints a game with updates with their
+ * count after the name. Read as part of the name, the game was missing
+ * from the base games, so its files were filed under the game before it
+ * (Cyberpunk 2077's under Cuphead) and the download then skipped them. */
+static void
+test_gog_sync_parse_game_list (void)
+{
+  gchar **names = gog_sync_parse_game_list ("cuphead\n"
+                                            "cyberpunk_2077_game [1]\n"
+                                            "\n"
+                                            "  maszyna [12]  \n"
+                                            "thief_gold\n");
+  const char *expected[] = { "cuphead", "cyberpunk_2077_game", "maszyna", "thief_gold", NULL };
+  g_assert_true (g_strv_equal ((const char *const *) names, expected));
+
+  const char *output = "ND cuphead setup_cuphead_1.0_(1).exe\n"
+                       "ND cyberpunk_2077_game setup_cyberpunk_2077_2.51_(64bit)_(95769).exe\n"
+                       "ND cyberpunk_2077_phantom_liberty "
+                       "setup_cyberpunk_2077_phantom_liberty_2.51_(64bit)_(95769)-1.bin\n";
+  GPtrArray *items = gog_sync_parse_status (output, "/nonexistent", (const char *const *) names);
+  g_assert_cmpuint (items->len, ==, 2);
+  GogSyncItem *cuphead = g_ptr_array_index (items, 0);
+  g_assert_cmpstr (cuphead->gamename, ==, "cuphead");
+  g_assert_cmpuint (cuphead->n_files, ==, 1);
+  GogSyncItem *cyberpunk = g_ptr_array_index (items, 1);
+  g_assert_cmpstr (cyberpunk->gamename, ==, "cyberpunk_2077_game");
+  g_assert_cmpuint (cyberpunk->n_files, ==, 2); /* the game and its DLC */
+  g_ptr_array_unref (items);
+  g_strfreev (names);
+
+  names = gog_sync_parse_game_list (NULL);
+  g_assert_null (names[0]);
+  g_strfreev (names);
+}
+
 /* Lines as lgogdownloader --status --size-only prints them: ND lines have
  * no size, file names may contain spaces, errors are mixed in, and a game's
  * DLC lines follow the game's own. */
@@ -1024,6 +1059,7 @@ main (int argc, char *argv[])
   g_test_add_func ("/library/scan_detects_installer_languages", test_scan_detects_installer_languages);
   g_test_add_func ("/library/all_languages_listed_once", test_all_languages_listed_once);
   g_test_add_func ("/gog_sync/parse_status", test_gog_sync_parse_status);
+  g_test_add_func ("/gog_sync/parse_game_list", test_gog_sync_parse_game_list);
   g_test_add_func ("/gog_sync/default_download_languages", test_default_download_languages);
   g_test_add_func ("/gog_sync/version_blind_names", test_version_blind_names);
   g_test_add_func ("/install/uninstall_protects_folders", test_uninstall_protects_folders);

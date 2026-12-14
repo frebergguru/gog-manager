@@ -724,6 +724,27 @@ gog_sync_parse_status (const char *output, const char *library_dir,
   return items;
 }
 
+gchar **
+gog_sync_parse_game_list (const char *output)
+{
+  GStrvBuilder *names = g_strv_builder_new ();
+  gchar **lines = g_strsplit (output ? output : "", "\n", -1);
+  for (gchar **l = lines; *l; l++)
+    {
+      gchar *name = g_strstrip (*l);
+      /* Game names have no spaces; what follows one is the update count. */
+      gchar *space = strpbrk (name, " \t");
+      if (space)
+        *space = '\0';
+      if (*name)
+        g_strv_builder_add (names, name);
+    }
+  g_strfreev (lines);
+  gchar **out = g_strv_builder_end (names);
+  g_strv_builder_unref (names);
+  return out;
+}
+
 typedef struct
 {
   GogSyncPart part;
@@ -1807,7 +1828,8 @@ check_sync (GogSyncJob *job, GError **error)
 
   if (job->quick)
     {
-      /* The games GOG flags; lgogdownloader prints one name a line. */
+      /* The games GOG flags; lgogdownloader prints one name a line,
+       * with the update count after it ("name [1]"). */
       job_progress (job, -1, "Asking GOG which games changed…");
       GStrvBuilder *flagged = g_strv_builder_new ();
       GHashTable *seen = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
@@ -1823,11 +1845,11 @@ check_sync (GogSyncJob *job, GError **error)
               g_strv_builder_unref (flagged);
               return FALSE;
             }
-          gchar **lines = g_strsplit (names_out->str, "\n", -1);
+          gchar **lines = gog_sync_parse_game_list (names_out->str);
           for (gchar **l = lines; *l; l++)
             {
-              gchar *name = g_strstrip (*l);
-              if (*name && !g_hash_table_contains (seen, name))
+              const char *name = *l;
+              if (!g_hash_table_contains (seen, name))
                 {
                   g_hash_table_add (seen, g_strdup (name));
                   g_strv_builder_add (flagged, name);
@@ -1868,7 +1890,7 @@ check_sync (GogSyncJob *job, GError **error)
           g_string_free (names_out, TRUE);
           return FALSE;
         }
-      base_names = g_strsplit (g_strstrip (names_out->str), "\n", -1);
+      base_names = gog_sync_parse_game_list (names_out->str);
       g_string_free (names_out, TRUE);
     }
 
