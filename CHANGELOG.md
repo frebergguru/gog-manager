@@ -6,6 +6,8 @@ All notable changes to GOG Manager are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-14
+
 ### Fixed
 - A game with updates on GOG had its files filed under the game listed
   before it (Cyberpunk 2077's under Cuphead, Thief Gold's under Thief),
@@ -444,7 +446,8 @@ All notable changes to GOG Manager are listed here. The format follows
   keeps them.
 - Single-file AppImage, built and published by CI.
 
-[Unreleased]: https://github.com/frebergguru/gog-manager/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/frebergguru/gog-manager/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/frebergguru/gog-manager/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/frebergguru/gog-manager/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/frebergguru/gog-manager/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/frebergguru/gog-manager/compare/v0.5.0...v0.6.0
