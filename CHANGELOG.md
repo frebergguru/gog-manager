@@ -47,6 +47,10 @@ All notable changes to GOG Manager are listed here. The format follows
 - Closing the login window while lgogdownloader was saving the login
   stopped it half way.
 - Images and details from GOG are fetched over https only.
+- Looking up original languages on Wikidata gave up with curl's "error:
+  429" when Wikidata asked it to slow down. It now pauses between queries
+  and waits and tries again as Wikidata asks; if Wikidata stays busy, the
+  log says so in words, and the rest is looked up at the next check.
 - A malformed game name from lgogdownloader could widen the cleanup of
   replaced downloads beyond that game's folder.
 

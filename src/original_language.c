@@ -14,6 +14,10 @@
 #define BATCH 80
 /* Games Wikidata didn't know are asked about again after this long. */
 #define RETRY_SECONDS (30 * 24 * 3600)
+/* Wikidata's query service takes few queries at a time from one place:
+ * a pause between them, and when it says "too many requests" (HTTP 429)
+ * curl waits as long as it asks (Retry-After) and tries again. */
+#define PAUSE_SECONDS 2
 
 /* The main language(s) of a country, by ISO 3166 code, as lgogdownloader
  * codes. Wikidata's "official language" can't be used directly: for the
@@ -301,7 +305,8 @@ lookup_batch (const char *const *names, guint n, json_object *cache,
   g_free (query);
 
   /* A plain, generic User-Agent: nothing that identifies the user. */
-  gchar *argv[] = { "curl", "-fsS", "--max-time", "45", "-A", "gog-manager",
+  gchar *argv[] = { "curl", "-fsS", "--max-time", "45", "--retry", "4", "--retry-max-time", "180",
+                    "-A", "gog-manager/" GOG_MANAGER_VERSION,
                     "-H", "Accept: application/sparql-results+json",
                     "--data-urlencode", data, SPARQL_URL, NULL };
   gchar *out = NULL;
@@ -311,9 +316,16 @@ lookup_batch (const char *const *names, guint n, json_object *cache,
   g_free (data);
   if (ok && !succeeded)
     {
-      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
-                   "Could not look up original languages on Wikidata: %s",
-                   err && *err ? g_strstrip (err) : "curl failed");
+      if (err && strstr (err, " 429"))
+        g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_BUSY,
+                             "Wikidata is busy and asked GOG Manager to wait, so some games' "
+                             "original languages were not looked up. They are looked up at "
+                             "the next check; until then those games download in English and "
+                             "the languages under Also Download.");
+      else
+        g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                     "Could not look up original languages on Wikidata: %s",
+                     err && *err ? g_strstrip (err) : "curl failed");
       ok = FALSE;
     }
   json_object *root = ok ? ju_parse_string (out) : NULL;
@@ -425,8 +437,15 @@ gog_original_lookup (const char *const *gamenames, const volatile gboolean *canc
   json_object *answers = json_object_new_object ();
   gboolean ok = TRUE;
   for (guint i = 0; ok && i < todo->len && !(cancelled && *cancelled); i += BATCH)
-    ok = lookup_batch ((const char *const *) todo->pdata + i, MIN (BATCH, todo->len - i),
-                       answers, cancelled, error);
+    {
+      /* Between queries, looking at the flag a few times a second. */
+      for (guint t = 0; i > 0 && t < PAUSE_SECONDS * 5 && !(cancelled && *cancelled); t++)
+        g_usleep (G_USEC_PER_SEC / 5);
+      if (cancelled && *cancelled)
+        break;
+      ok = lookup_batch ((const char *const *) todo->pdata + i, MIN (BATCH, todo->len - i),
+                         answers, cancelled, error);
+    }
   /* Whatever was looked up before a failure is kept. */
   if (json_object_object_length (answers) > 0)
     {
