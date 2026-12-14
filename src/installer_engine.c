@@ -1056,55 +1056,74 @@ is_protected_dir (const char *real, GogGame *game)
 }
 
 gboolean
-gog_uninstall_game (GogGame *game, GError **error)
+gog_uninstall_check (GogGame *game, gchar **folder, GError **error)
 {
+  *folder = NULL;
   const char *path = gog_game_get_install_path (game);
   if (!path || !*path)
-    {
-      gog_game_set_installed (game, FALSE);
-      return TRUE;
-    }
+    return TRUE;
 
   /* A DLC is installed into its base game's directory, and its files can't
-   * be told apart from the base game's -- deleting that directory would
+   * be told apart from the base game's: deleting that directory would
    * take the base game with it. Only forget the DLC's install record. */
   GogGame *base = gog_game_get_base_game (game);
-  gboolean shares_base_dir = base && g_strcmp0 (gog_game_get_install_path (base), path) == 0;
+  if (base && g_strcmp0 (gog_game_get_install_path (base), path) == 0)
+    return TRUE;
 
   /* The path comes from the state file, or a folder the user picked; judge
    * it by where it really is (a symlinked game folder is its target). */
   char *resolved = realpath (path, NULL);
   gchar *real = resolved ? g_strdup (resolved) : g_canonicalize_filename (path, NULL);
   free (resolved);
-  if (!shares_base_dir && (!g_path_is_absolute (path) || is_protected_dir (real, game)))
+  if (!g_path_is_absolute (path) || is_protected_dir (real, game))
     {
       g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_PERM,
                    "Refusing to delete %s: not a game install directory", path);
       g_free (real);
       return FALSE;
     }
-
-  if (!shares_base_dir && g_file_test (real, G_FILE_TEST_IS_DIR))
-    {
-      if (!remove_dir_recursive (real))
-        {
-          g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED,
-                       "Could not fully remove %s", real);
-          g_free (real);
-          return FALSE;
-        }
-      /* The link itself, when the game folder was one. */
-      if (g_file_test (path, G_FILE_TEST_IS_SYMLINK))
-        g_remove (path);
-    }
+  if (g_file_test (real, G_FILE_TEST_IS_DIR))
+    *folder = g_steal_pointer (&real);
   g_free (real);
+  return TRUE;
+}
 
+gboolean
+gog_uninstall_remove_files (const char *folder, const char *path, GError **error)
+{
+  if (!remove_dir_recursive (folder))
+    {
+      g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED, "Could not fully remove %s", folder);
+      return FALSE;
+    }
+  /* The link itself, when the game folder was one. */
+  if (path && g_file_test (path, G_FILE_TEST_IS_SYMLINK))
+    g_remove (path);
+  return TRUE;
+}
+
+void
+gog_uninstall_forget (GogGame *game)
+{
   gog_game_set_installed (game, FALSE);
   gog_game_set_install_path (game, NULL);
   gog_game_set_runner_kind (game, GOG_RUNNER_NONE);
   gog_game_set_runner_path (game, NULL);
   gog_game_set_prefix_path (game, NULL);
-  return TRUE;
+}
+
+gboolean
+gog_uninstall_game (GogGame *game, GError **error)
+{
+  gchar *folder = NULL;
+  if (!gog_uninstall_check (game, &folder, error))
+    return FALSE;
+  gboolean ok = !folder ||
+                gog_uninstall_remove_files (folder, gog_game_get_install_path (game), error);
+  g_free (folder);
+  if (ok)
+    gog_uninstall_forget (game);
+  return ok;
 }
 
 guint64

@@ -4,6 +4,7 @@
 
 #include <glib.h>
 #include <glib/gstdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 #include "../src/library.h"
 #include "../src/gog_sync.h"
@@ -603,6 +604,74 @@ test_uninstall_protects_folders (void)
   g_free (tmp);
 }
 
+/* The uninstall in its steps, as the game page runs it: the check only
+ * says what to delete, the deleting (off the main thread) touches no game
+ * object, and only forgetting marks the game not installed. */
+static void
+test_uninstall_in_steps (void)
+{
+  gchar *tmp = g_dir_make_tmp ("gog-uninstall-steps-XXXXXX", NULL);
+  gchar *installers = g_build_filename (tmp, "installers", NULL);
+  gchar *game_dir = g_build_filename (tmp, "games", "bar", NULL);
+  gchar *game_file = g_build_filename (game_dir, "data", "bar.dat", NULL);
+  gchar *data_dir = g_path_get_dirname (game_file);
+  g_assert_cmpint (g_mkdir_with_parents (installers, 0755), ==, 0);
+  g_assert_cmpint (g_mkdir_with_parents (data_dir, 0755), ==, 0);
+  g_assert_true (g_file_set_contents (game_file, "x", -1, NULL));
+
+  GogGame *game = installed_game (installers, game_dir);
+  gchar *folder = NULL;
+  GError *error = NULL;
+  g_assert_true (gog_uninstall_check (game, &folder, &error));
+  g_assert_no_error (error);
+  char *real = realpath (game_dir, NULL);
+  g_assert_cmpstr (folder, ==, real);
+  free (real);
+  g_assert_true (g_file_test (game_file, G_FILE_TEST_EXISTS));
+
+  g_assert_true (gog_uninstall_remove_files (folder, game_dir, &error));
+  g_assert_no_error (error);
+  g_assert_false (g_file_test (game_dir, G_FILE_TEST_EXISTS));
+  g_assert_true (gog_game_get_installed (game));
+  gog_uninstall_forget (game);
+  g_assert_false (gog_game_get_installed (game));
+  g_assert_null (gog_game_get_install_path (game));
+  g_free (folder);
+  g_object_unref (game);
+
+  /* Refused: nothing to delete, and it says why. */
+  game = installed_game (installers, installers);
+  folder = NULL;
+  g_assert_false (gog_uninstall_check (game, &folder, &error));
+  g_assert_error (error, G_FILE_ERROR, G_FILE_ERROR_PERM);
+  g_assert_null (folder);
+  g_clear_error (&error);
+  g_object_unref (game);
+
+  /* A DLC in its base game's folder: no files go. */
+  g_assert_cmpint (g_mkdir_with_parents (game_dir, 0755), ==, 0);
+  GogGame *base = installed_game (installers, game_dir);
+  GogGame *dlc = installed_game (installers, game_dir);
+  gog_game_set_base_game (dlc, base);
+  g_assert_true (gog_uninstall_check (dlc, &folder, &error));
+  g_assert_null (folder);
+  g_assert_true (g_file_test (game_dir, G_FILE_TEST_IS_DIR));
+  g_object_unref (dlc);
+  g_object_unref (base);
+
+  g_rmdir (game_dir);
+  gchar *games = g_build_filename (tmp, "games", NULL);
+  g_rmdir (games);
+  g_rmdir (installers);
+  g_rmdir (tmp);
+  g_free (games);
+  g_free (data_dir);
+  g_free (game_file);
+  g_free (game_dir);
+  g_free (installers);
+  g_free (tmp);
+}
+
 /* Files an older version kept next to the AppImage move into
  * .gog-manager-configs; one already there is not overwritten. */
 static void
@@ -958,6 +1027,7 @@ main (int argc, char *argv[])
   g_test_add_func ("/gog_sync/default_download_languages", test_default_download_languages);
   g_test_add_func ("/gog_sync/version_blind_names", test_version_blind_names);
   g_test_add_func ("/install/uninstall_protects_folders", test_uninstall_protects_folders);
+  g_test_add_func ("/install/uninstall_in_steps", test_uninstall_in_steps);
   g_test_add_func ("/config/files_move_to_config_folder", test_config_files_move_to_config_folder);
   g_test_add_func ("/install/space", test_install_space);
   g_test_add_func ("/library/gamename_from_installer", test_gamename_from_installer);

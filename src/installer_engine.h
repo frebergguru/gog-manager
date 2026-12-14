@@ -43,9 +43,22 @@ const char *gog_install_job_get_install_dir (GogInstallJob *self);
 
 /* Removes an installed game's files (and Wine/Proton prefix, if any). For a
  * DLC that shares its base game's directory only the record is cleared.
- * Synchronous: callers should run this off the main thread for large
- * installs, or accept a brief UI stall for small ones. */
+ * Synchronous: the three steps below do the same, with the slow one off
+ * the main thread. */
 gboolean gog_uninstall_game (GogGame *game, GError **error);
+
+/* Main thread: whether game may be uninstalled (FALSE with error when its
+ * folder is one that must not be deleted), and the folder to delete in
+ * *folder; NULL when there are no files to delete (a DLC sharing its
+ * base game's folder, or a folder already gone). */
+gboolean gog_uninstall_check (GogGame *game, gchar **folder, GError **error);
+
+/* Any thread: deletes folder from gog_uninstall_check(), and path, the
+ * install path, when it is a link to it. Touches no game object. */
+gboolean gog_uninstall_remove_files (const char *folder, const char *path, GError **error);
+
+/* Main thread: marks game not installed, its install details cleared. */
+void gog_uninstall_forget (GogGame *game);
 
 /* Roughly how much space an install takes. GOG doesn't say how big a game
  * is once installed, only its installers, which are compressed: twice

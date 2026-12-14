@@ -194,73 +194,196 @@ on_play_clicked (GtkButton *button, gpointer user_data)
     toast (self, "Launching…");
 }
 
+/* An uninstall whose files are being deleted, off the main thread. */
+#define UNINSTALLING_KEY "gog-uninstalling"
+
+typedef struct
+{
+  GogGameDetail *self; /* reffed */
+  GogGame *game;       /* reffed: the page may show another game by the end */
+  GogLibrary *library; /* reffed: it outlives a closed window */
+  gchar *folder;       /* what is deleted; NULL when no files go */
+  gchar *path;         /* the install path */
+  gboolean is_dlc_record;
+} Uninstall;
+
+static void
+uninstall_free (Uninstall *u)
+{
+  g_object_unref (u->self);
+  g_object_unref (u->game);
+  g_object_unref (u->library);
+  g_free (u->folder);
+  g_free (u->path);
+  g_free (u);
+}
+
+static gboolean
+is_uninstalling (GogGame *game)
+{
+  return g_object_get_data (G_OBJECT (game), UNINSTALLING_KEY) != NULL;
+}
+
+/* Marks game, and the games that share its id or (not as a DLC record) its
+ * install folder, as not installed, here and in state. */
+static void
+forget_uninstalled (Uninstall *u, GogLibrary *library, GogState *state)
+{
+  gog_uninstall_forget (u->game);
+  gog_state_remove (state, gog_game_get_id (u->game));
+  GListModel *model = gog_library_get_model (library);
+  guint n = g_list_model_get_n_items (model);
+  for (guint i = 0; i < n; i++)
+    {
+      GogGame *g = g_list_model_get_item (model, i);
+      /* A rescan meanwhile made a new object for the same game; DLC
+       * installed into this game's directory went with it. */
+      gboolean same = gog_game_get_id (g) == gog_game_get_id (u->game);
+      gboolean inside = !u->is_dlc_record && u->path &&
+                        g_strcmp0 (gog_game_get_install_path (g), u->path) == 0;
+      if (g != u->game && gog_game_get_installed (g) && (same || inside))
+        {
+          gog_uninstall_forget (g);
+          gog_state_remove (state, gog_game_get_id (g));
+        }
+      g_object_unref (g);
+    }
+}
+
+static void
+uninstall_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancellable)
+{
+  (void) source;
+  (void) cancellable;
+  Uninstall *u = data;
+  GError *error = NULL;
+  if (gog_uninstall_remove_files (u->folder, u->path, &error))
+    g_task_return_boolean (task, TRUE);
+  else
+    g_task_return_error (task, error);
+}
+
+static void
+uninstall_done (Uninstall *u, GError *error)
+{
+  GogGameDetail *self = u->self;
+  g_object_set_data (G_OBJECT (u->game), UNINSTALLING_KEY, NULL);
+  gboolean alive = !self->disposed && !gtk_widget_in_destruction (GTK_WIDGET (self));
+  gboolean shown = alive && self->game == u->game;
+  const char *message = NULL;
+  gchar *failed = NULL;
+
+  if (error)
+    /* Part of it may be gone: it stays installed, to be uninstalled again. */
+    message = failed = g_strdup_printf ("Could not uninstall %s: %s", gog_game_get_title (u->game),
+                                        error->message);
+  else
+    {
+      /* Its menu entry would start a game that is gone. */
+      if (!u->is_dlc_record)
+        {
+          GError *shortcut_err = NULL;
+          if (!gog_shortcut_remove (u->game, &shortcut_err))
+            {
+              g_warning ("%s", shortcut_err->message);
+              g_clear_error (&shortcut_err);
+            }
+        }
+      /* The window is gone (the app waited for this): its state with it. */
+      GogState *state = alive ? self->state : gog_state_load ();
+      forget_uninstalled (u, u->library, state);
+      GError *save_err = NULL;
+      if (!gog_state_save (state, &save_err))
+        {
+          /* The files are gone either way; the page must say so. */
+          g_warning ("%s", save_err->message);
+          message = failed = g_strdup (save_err->message);
+          g_clear_error (&save_err);
+        }
+      if (!alive)
+        gog_state_free (state);
+      if (!message)
+        message = u->is_dlc_record ? "DLC marked as not installed" : "Uninstalled";
+    }
+
+  if (alive)
+    {
+      gchar *spoken = shown || error ? g_strdup (message)
+                                     : g_strdup_printf ("%s: %s", gog_game_get_title (u->game),
+                                                        message);
+      toast (self, spoken);
+      gog_announce (GTK_WIDGET (self), spoken);
+      g_free (spoken);
+      if (shown)
+        {
+          refresh (self);
+          focus_first_action (self);
+        }
+      emit_changed (self);
+    }
+  g_free (failed);
+}
+
+static void
+on_uninstall_finished (GObject *source, GAsyncResult *res, gpointer user_data)
+{
+  (void) source;
+  (void) user_data;
+  Uninstall *u = g_task_get_task_data (G_TASK (res));
+  GError *error = NULL;
+  g_task_propagate_boolean (G_TASK (res), &error);
+  uninstall_done (u, error);
+  g_clear_error (&error);
+  GApplication *app = g_application_get_default ();
+  if (app)
+    g_application_release (app);
+}
+
 static void
 on_uninstall_response (const char *response, gpointer user_data)
 {
   GogGameDetail *self = user_data;
-  if (g_strcmp0 (response, "uninstall") != 0)
+  if (g_strcmp0 (response, "uninstall") != 0 || is_uninstalling (self->game))
     return;
 
-  gchar *removed_path = g_strdup (gog_game_get_install_path (self->game));
-  gboolean is_dlc_record = gog_game_get_base_game (self->game) &&
-                           g_strcmp0 (gog_game_get_install_path (gog_game_get_base_game (self->game)),
-                                      removed_path) == 0;
+  Uninstall *u = g_new0 (Uninstall, 1);
+  u->self = g_object_ref (self);
+  u->game = g_object_ref (self->game);
+  u->library = g_object_ref (self->library);
+  u->path = g_strdup (gog_game_get_install_path (self->game));
+  GogGame *base = gog_game_get_base_game (self->game);
+  u->is_dlc_record = base && g_strcmp0 (gog_game_get_install_path (base), u->path) == 0;
 
   GError *error = NULL;
-  if (!gog_uninstall_game (self->game, &error))
+  if (!gog_uninstall_check (self->game, &u->folder, &error))
     {
       toast (self, error ? error->message : "Uninstall failed");
       g_clear_error (&error);
-      g_free (removed_path);
+      uninstall_free (u);
       return;
     }
-  gog_state_remove (self->state, gog_game_get_id (self->game));
-  /* Its menu entry would start a game that is gone. */
-  if (!is_dlc_record)
+  if (!u->folder)
     {
-      GError *shortcut_err = NULL;
-      if (!gog_shortcut_remove (self->game, &shortcut_err))
-        {
-          g_warning ("%s", shortcut_err->message);
-          g_clear_error (&shortcut_err);
-        }
+      uninstall_done (u, NULL);
+      uninstall_free (u);
+      return;
     }
 
-  /* DLC installed into this game's directory went with it. */
-  if (!is_dlc_record && removed_path)
-    {
-      GListModel *model = gog_library_get_model (self->library);
-      guint n = g_list_model_get_n_items (model);
-      for (guint i = 0; i < n; i++)
-        {
-          GogGame *g = g_list_model_get_item (model, i);
-          if (g != self->game && gog_game_get_installed (g) &&
-              g_strcmp0 (gog_game_get_install_path (g), removed_path) == 0)
-            {
-              gog_game_set_installed (g, FALSE);
-              gog_game_set_install_path (g, NULL);
-              gog_game_set_runner_kind (g, GOG_RUNNER_NONE);
-              gog_game_set_runner_path (g, NULL);
-              gog_game_set_prefix_path (g, NULL);
-              gog_state_remove (self->state, gog_game_get_id (g));
-            }
-          g_object_unref (g);
-        }
-    }
-  g_free (removed_path);
-
-  GError *save_err = NULL;
-  if (!gog_state_save (self->state, &save_err))
-    {
-      /* The files are gone either way; the page must say so. */
-      toast (self, save_err->message);
-      g_clear_error (&save_err);
-    }
-  else
-    toast (self, is_dlc_record ? "DLC marked as not installed" : "Uninstalled");
+  /* The files go in the background; the page says so meanwhile and offers
+   * nothing to do with the game. The app waits for it before it quits. */
+  g_object_set_data (G_OBJECT (u->game), UNINSTALLING_KEY, GINT_TO_POINTER (1));
+  GApplication *app = g_application_get_default ();
+  if (app)
+    g_application_hold (app);
+  gchar *text = g_strdup_printf ("Uninstalling %s…", gog_game_get_title (u->game));
+  gog_announce (GTK_WIDGET (self), text);
+  g_free (text);
   refresh (self);
-  emit_changed (self);
   focus_first_action (self);
+  GTask *task = g_task_new (NULL, NULL, on_uninstall_finished, NULL);
+  g_task_set_task_data (task, u, (GDestroyNotify) uninstall_free);
+  g_task_run_in_thread (task, uninstall_thread);
+  g_object_unref (task);
 }
 
 /* Label and tooltip for the menu-entry button; changed in place so it keeps
@@ -633,6 +756,21 @@ build_action_row (GogGameDetail *self)
                                              "download it from GOG with lgogdownloader");
       g_signal_connect (download, "clicked", G_CALLBACK (on_download_clicked), self);
       gtk_box_append (self->action_box, download);
+      return;
+    }
+
+  /* Its files are being deleted: nothing to do with it until that ends. */
+  if (is_uninstalling (self->game))
+    {
+      GtkWidget *busy = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 8);
+      gboolean animate = TRUE;
+      g_object_get (gtk_settings_get_default (), "gtk-enable-animations", &animate, NULL);
+      if (animate)
+        gtk_box_append (GTK_BOX (busy), adw_spinner_new ());
+      GtkWidget *label = gtk_label_new ("Uninstalling…");
+      gtk_label_set_wrap (GTK_LABEL (label), TRUE);
+      gtk_box_append (GTK_BOX (busy), label);
+      gtk_box_append (self->action_box, busy);
       return;
     }
 
@@ -1544,6 +1682,12 @@ refresh (GogGameDetail *self)
   build_runner_row (self);
   build_extras (self);
   build_dlc (self);
+  /* While its files are deleted, nothing else is done with it either. */
+  gboolean idle = !is_uninstalling (self->game);
+  gtk_widget_set_sensitive (GTK_WIDGET (self->tools_box), idle);
+  gtk_widget_set_sensitive (self->runner_group, idle);
+  gtk_widget_set_sensitive (GTK_WIDGET (self->extras_box), idle);
+  gtk_widget_set_sensitive (GTK_WIDGET (self->dlc_box), idle);
 }
 
 GogGameDetail *

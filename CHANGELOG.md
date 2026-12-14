@@ -6,6 +6,12 @@ All notable changes to GOG Manager are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Uninstall** deletes the game's files in the background: the window
+  stays usable, the game page says **Uninstalling…** (also to screen
+  readers) and offers nothing else for that game until it is done, and
+  GOG Manager waits for it before it quits.
+
 ## [0.8.0] - 2026-12-14
 
 ### Added
